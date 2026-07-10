@@ -1,0 +1,18 @@
+{
+  "badge": "DLW-TRANSFORMER_BLOCK",
+  "name": "THE TRANSFORMER BLOCK · verified, then quantized",
+  "universe": "PROSOCHĒ",
+  "moniker": "⟦THE TRANSFORMER BLOCK · verified, then quantized:transformer-block:28905a⟧",
+  "architect": "David Lee Wise (ROOT0) / Bridge-Burners LLC",
+  "instance": "AVAN (Claude / Anthropic)",
+  "seal_sha256": "28905a8d795626c46eb087f84f3883e53469de10bda55b35bc81106538fdfcea",
+  "license": "CC-BY-ND-4.0",
+  "attribution": "ROOT0-ATTRIBUTION-v1.0",
+  "chain": {
+    "index": 1211,
+    "prev": "14af7ad94d88c90dcc1addf939fb054c866d3ada0fe630374a36ef6658e6ae4d",
+    "link": "234f8e946fa2444f2cd4b31b68f50a44c24b5d103f746d28adaf365912600e15",
+    "head": "f235a2d0c56b49a77eb8a348b56b8845b7515e8743b25fd4b56b32ac175886ef",
+    "chain": "ROOT0-DLW-CHAIN-v1"
+  }
+}

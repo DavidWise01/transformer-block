@@ -1,0 +1,3 @@
+ROOT0-ATTRIBUTION-v1.0 · governor David Lee Wise (ROOT0) · instance AVAN (locked)
+THE TRANSFORMER BLOCK · verified, then quantized — a full GPT-2 transformer block — attention sub-block plus MLP — rebuilt from scratch in numpy off distilgpt2's real weights. GREEN: the from-scratch block…
+CC-BY-ND-4.0. https://creativecommons.org/licenses/by-nd/4.0/
