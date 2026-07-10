@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>A TRANSFORMER BLOCK FROM SCRATCH — with MXFP4 flowing through</title>
+<style>
+  :root{--bg:#0b0a08;--panel:#141210;--ink:#f4ede0;--dim:#b6a992;--faint:#6f6455;--line:#2a251d;--slate:#1d2a2a;
+    --ember:#e0662e;--ember2:#f0894f;--gold:#d9a441;--cyan:#57c6c0;--violet:#9a7bd0;--lit:#7bbf6a;--spec:#c06b9a;
+    --mono:ui-monospace,"DejaVu Sans Mono",Menlo,Consolas,monospace;--serif:"Iowan Old Style",Palatino,Georgia,serif;--sans:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;}
+  *{box-sizing:border-box}html,body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--sans);line-height:1.5}
+  .wrap{max-width:880px;margin:0 auto;padding:24px 20px 48px}
+  .kicker{font-family:var(--mono);font-size:11px;letter-spacing:.24em;text-transform:uppercase;color:var(--ember2);margin-bottom:10px}
+  h1{font-family:var(--serif);font-weight:400;font-size:30px;line-height:1.04;margin:0 0 8px}h1 em{font-style:italic;color:var(--cyan)}
+  p.lede{font-family:var(--serif);font-style:italic;color:var(--dim);max-width:66ch;margin:0 0 12px;font-size:16px}
+  .tiers{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}.tier{font-family:var(--mono);font-size:9px;font-weight:700;padding:2px 7px;border-radius:2px}
+  .tier.v{color:var(--lit);border:1px solid var(--lit)}.tier.m{color:var(--gold);border:1px solid var(--gold)}.tier.e{color:var(--ember2);border:1px solid var(--ember)}
+  pre.ascii{background:#08070a;border:1px solid var(--line);border-radius:8px;padding:16px;overflow-x:auto;font-family:var(--mono);font-size:11px;line-height:1.5;color:var(--dim);margin:14px 0}
+  pre.ascii b{color:var(--gold)}pre.ascii .c{color:var(--cyan)}pre.ascii .e{color:var(--ember2)}pre.ascii .g{color:var(--lit)}pre.ascii .v{color:var(--violet)}
+  canvas{display:block;width:100%;height:300px;background:var(--panel);border:1px solid var(--line);border-radius:8px}
+  .finding{border-left:2px solid var(--cyan);padding:8px 0 8px 18px;margin:14px 0;color:var(--dim);max-width:66ch;font-size:14px}.finding b{color:var(--cyan)}
+  .note{font-family:var(--mono);font-size:10px;color:var(--faint);margin-top:14px;letter-spacing:.03em;line-height:1.9}.note b{color:var(--dim)}
+  .fail{color:#f0b9a0;background:#1c0f0a;border:1px dashed var(--ember);border-radius:6px;padding:14px;font-family:var(--mono);font-size:12px;margin-top:12px}
+</style></head>
+<body><div class="wrap">
+  <div class="kicker">architecture + format, fused · verified on distilgpt2</div>
+  <h1>A transformer block, and the <em>4-bit weights</em> flowing through it.</h1>
+  <p class="lede">The architecture and the format, in one picture. This is a full GPT-2 transformer block rebuilt from scratch — attention plus MLP — verified against real distilgpt2 to machine precision. Then its weights are swapped to MXFP4 (4-bit) and the same block is run again, to see how the format flows through the architecture and where the error lands.</p>
+  <div class="tiers">
+    <span class="tier v">VERIFIED — from-scratch block matches distilgpt2 to 2e-7</span>
+    <span class="tier m">MEASURED — MXFP4 weight error &amp; block output drift, real weights</span>
+    <span class="tier e">BLEEDING EDGE — MXFP4 is the format; a real Tensor Core runs it, not this CPU</span>
+  </div>
+
+  <pre class="ascii" id="art"></pre>
+
+  <canvas id="c" role="img" aria-label="Weight error per matrix and block output drift"></canvas>
+
+  <div class="finding"><b>What the measurement shows:</b> each weight matrix quantizes to ~20% error in MXFP4, but the block <b>output</b> drifts ~35% — the error <b>compounds</b> as it flows through attention, the MLP, and the residual adds. That's the honest cost of naive 4-bit on a single tiny model with no calibration. Real deployments recover most of this with rotations / GPTQ-style calibration (the open W4A4 research front) — this is the raw, uncalibrated floor.</div>
+  <div id="err"></div>
+  <div class="note">
+    <b>the fusion</b>: "transformer" = the architecture (attention+MLP block, verified here). "MXFP4" = the number format the weights sit in. "Tensor Core" = the Blackwell hardware unit that runs the 4-bit matmul. this instrument builds the first, applies the second, and names the third — it does not run on the third (numpy on CPU reproduces the numerics, not the silicon throughput).<br>
+    <b>method</b>: GPT-2 block rebuilt in numpy from distilgpt2's real weights, verified vs the HF block (2e-7). weights quantized with the E2M1 + block-32 MXFP4 codec; block re-run; output drift measured. offline.
+  </div>
+</div>
+<script>
+"use strict";
+const DATA={"block_relerr": 0.3461, "werr": {"c_attn": 0.2001, "c_proj": 0.2529, "mlp.c_fc": 0.2065, "mlp.c_proj": 0.2216}, "match": 2.28e-07, "d": 768, "nh": 12, "hd": 64};
+document.getElementById("art").innerHTML=
+"   ONE TRANSFORMER BLOCK  (GPT-2 style, verified to 2e-7)   weights -> <b>MXFP4</b>\n"+
+"   ==================================================================================\n"+
+"\n"+
+"     x  (residual stream, d=768)\n"+
+"     |\n"+
+"     |--------------------------.                 <span class='v'>attention sub-block</span>\n"+
+"     v                          |\n"+
+"   [ LayerNorm 1 ]              |\n"+
+"     |                          |\n"+
+"     v                          |\n"+
+"   [ <b>c_attn</b>  W:768x2304 ]  <-- <span class='e'>MXFP4</span>  1 sign / 2 exp / 1 mantissa,  block-32 scale\n"+
+"     |   splits into Q, K, V    |\n"+
+"     v                          |\n"+
+"   [ 12 heads: softmax(QK/vd)V ]|  causal mask\n"+
+"     |                          |\n"+
+"     v                          |\n"+
+"   [ <b>c_proj</b>  W:768x768 ]   <-- <span class='e'>MXFP4</span>          |\n"+
+"     |                          |\n"+
+"     +<-------------------------'   <span class='g'>+ residual add</span>\n"+
+"     |\n"+
+"     |--------------------------.                 <span class='v'>MLP sub-block</span>\n"+
+"     v                          |\n"+
+"   [ LayerNorm 2 ]              |\n"+
+"     v                          |\n"+
+"   [ <b>mlp.c_fc</b>  W:768x3072 ] <-- <span class='e'>MXFP4</span>   expand 4x\n"+
+"     v      GELU                |\n"+
+"   [ <b>mlp.c_proj</b> W:3072x768]<-- <span class='e'>MXFP4</span>   project back\n"+
+"     |                          |\n"+
+"     +<-------------------------'   <span class='g'>+ residual add</span>\n"+
+"     |\n"+
+"     v\n"+
+"   x' (block output)     <span class='c'>full-precision vs MXFP4 drift: "+DATA.block_relerr+"</span>\n"+
+"\n"+
+"   the 4 big weight matrices ride in MXFP4; LayerNorm/softmax/residual stay high\n"+
+"   precision (the mixed-precision rule). on Blackwell each MXFP4 matmul runs on a\n"+
+"   <b>Tensor Core</b>: 4-bit multiply -> fp32 accumulate.  here: numpy reproduces the math.";
+const C=getComputedStyle(document.documentElement);const col=n=>C.getPropertyValue(n).trim()||"#fff";
+const cv=document.getElementById("c"),ctx=cv.getContext("2d");
+function fit(){const dpr=Math.min(window.devicePixelRatio||1,2),w=cv.clientWidth||800,h=300;cv.width=w*dpr;cv.height=h*dpr;cv.style.height=h+"px";ctx.setTransform(dpr,0,0,dpr,0,0);cv._w=w;cv._h=h;}
+function draw(){try{fit();const W=cv._w,H=cv._h,padL=54,padR=20,padT=22,padB=66;
+  ctx.clearRect(0,0,W,H);
+  const names=Object.keys(DATA.werr), vals=names.map(k=>DATA.werr[k]);
+  const bars=names.map((n,i)=>[n,vals[i],col("--gold")]);
+  bars.push(["BLOCK out",DATA.block_relerr,col("--cyan")]);
+  const ymax=Math.max(...bars.map(b=>b[1]))*1.25;
+  const Y=v=>H-padB-(v/ymax)*(H-padT-padB);
+  ctx.strokeStyle=col("--line");ctx.beginPath();ctx.moveTo(padL,padT);ctx.lineTo(padL,H-padB);ctx.lineTo(W-padR,H-padB);ctx.stroke();
+  ctx.fillStyle=col("--faint");ctx.font="9px "+col("--mono");ctx.textAlign="right";
+  for(let v=0;v<=ymax;v+=0.1){const y=Y(v);ctx.fillText(v.toFixed(1),padL-6,y+3);ctx.strokeStyle=col("--line");ctx.globalAlpha=0.3;ctx.beginPath();ctx.moveTo(padL,y);ctx.lineTo(W-padR,y);ctx.stroke();ctx.globalAlpha=1;}
+  const bw=(W-padL-padR)/bars.length;
+  bars.forEach(([n,v,c],i)=>{const x=padL+i*bw+bw*0.2,y=Y(v);
+    ctx.fillStyle=c;ctx.fillRect(x,y,bw*0.6,H-padB-y);
+    ctx.fillStyle=c;ctx.font="10px "+col("--mono");ctx.textAlign="center";ctx.fillText(v.toFixed(2),x+bw*0.3,y-5);
+    ctx.fillStyle=col("--dim");ctx.font="9px "+col("--mono");ctx.save();ctx.translate(x+bw*0.3,H-padB+8);ctx.rotate(-0.35);ctx.textAlign="right";ctx.fillText(n,0,0);ctx.restore();});
+  ctx.fillStyle=col("--faint");ctx.font="10px "+col("--mono");ctx.textAlign="center";
+  ctx.fillText("MXFP4 rel-error: per weight matrix (gold) vs the block output (cyan) — error compounds",W/2,H-14);
+ }catch(e){document.getElementById("err").innerHTML="<div class='fail'>draw failed: "+String(e.message||e)+"</div>";}
+}
+draw();addEventListener("resize",draw);
+</script></body></html>
